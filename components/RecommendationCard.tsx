@@ -1,0 +1,103 @@
+'use client';
+
+import { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ChevronDown } from 'lucide-react';
+import { Recommendation } from '../store/useAppStore';
+
+interface RecommendationCardProps {
+  item: Recommendation;
+  index: number;
+}
+
+export default function RecommendationCard({ item, index }: RecommendationCardProps) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 15 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, delay: index * 0.05, ease: 'easeOut' }}
+      whileHover={{ scale: 1.01 }}
+      className="w-full max-w-3xl mx-auto bg-card border border-border rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow cursor-pointer"
+      onClick={() => setExpanded(!expanded)}
+    >
+      <div className="p-6 flex flex-col md:flex-row gap-6">
+        <div className="flex-1 flex flex-col gap-2">
+          {item.tag && (
+            <span className="text-xs font-medium px-2 py-1 rounded-md bg-hover text-foreground w-fit mb-1">
+              {item.tag}
+            </span>
+          )}
+          <h3 className="text-xl font-semibold text-foreground">{item.title}</h3>
+          
+          <ul className="mt-2 flex flex-col gap-1.5">
+            {item.highlights.map((highlight, i) => (
+              <li key={i} className="text-sm text-muted-foreground flex items-center gap-2">
+                <div className="w-1 h-1 rounded-full bg-muted-foreground/50 shrink-0" />
+                {highlight}
+              </li>
+            ))}
+          </ul>
+        </div>
+        
+        <div className="flex md:flex-col items-center md:items-end justify-between md:justify-start">
+          <span className="text-2xl font-bold text-foreground">{item.price}</span>
+          <motion.div 
+            animate={{ rotate: expanded ? 180 : 0 }} 
+            className="md:mt-auto p-2"
+          >
+            <ChevronDown className="w-5 h-5 text-muted-foreground" />
+          </motion.div>
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.25, ease: 'easeInOut' }}
+            className="border-t border-border"
+          >
+            <div className="p-6 bg-hover/50 text-sm text-foreground leading-relaxed flex flex-col gap-4">
+              <div>
+                <strong className="block mb-2 font-medium">Why this?</strong>
+                {item.details}
+              </div>
+              
+              {item.specs && Object.keys(item.specs).length > 0 && (
+                <div className="mt-2">
+                  <strong className="block mb-2 font-medium">Specifications</strong>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                    {Object.entries(item.specs).map(([key, value]) => (
+                      <div key={key} className="flex justify-between border-b border-border/50 pb-1">
+                        <span className="text-muted-foreground capitalize">{key}</span>
+                        <span className="font-medium text-right ml-4">{value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {item.link && (
+                <div className="mt-4 pt-4 border-t border-border flex justify-end">
+                  <a 
+                    href={item.link} 
+                    target="_blank" 
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="px-6 py-2 bg-foreground text-background font-medium rounded-lg hover:opacity-90 transition-opacity"
+                  >
+                    View Product
+                  </a>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}
