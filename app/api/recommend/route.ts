@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { query, filters, location, refinements } = body;
+    const { query, filters, location, refinements, existingIds } = body;
 
     if (!query) {
       return NextResponse.json({ error: 'Query is required.' }, { status: 400 });
@@ -58,6 +58,8 @@ export async function POST(req: NextRequest) {
       User Location: ${location ? JSON.stringify(location) : 'Unknown'}
       If the user is looking for a physical place/service, use 'searchPlaces'. If 'searchPlaces' returns a distance, highlight it.
       If the user is looking for a product, use 'searchWeb' to find current prices and links.
+      
+      IMPORTANT: If the user requests "more" options, DO NOT recommend items that are already in the 'Existing IDs' list below.
 
       Return your FINAL output as strictly valid JSON (NO markdown wrappers, NO \`\`\`json).
       Format:
@@ -77,7 +79,12 @@ export async function POST(req: NextRequest) {
               "Spec 2": "Value"
             }
           }
-        ]
+        ],
+        "suggested_refinements": ["Under $500", "Better battery life", "Closer to me"], // Provide 2-3 short, clickable follow-up refinements the user might want.
+        "best_specs": {
+          "Spec 1": "unique-id-of-winner",
+          "Spec 2": "unique-id-of-winner"
+        } // Logically determine which 'id' wins each specification category (e.g. lowest price, highest RAM, closest distance) so the UI can highlight it.
       }
       
       If you need more info from the user before using tools, you may ask up to 3 clarifying questions. Output:
@@ -90,6 +97,7 @@ export async function POST(req: NextRequest) {
       Current Query: "${query}"
       Current Filters: ${JSON.stringify(filters || {})}
       User's Refinements: ${JSON.stringify(refinements || [])}
+      Existing IDs to explicitly EXCLUDE from recommendations: ${JSON.stringify(existingIds || [])}
     `;
 
     const chat = model.startChat({

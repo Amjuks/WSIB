@@ -22,14 +22,20 @@ export default function Home() {
     setStep, 
     setPrompt, 
     setResults,
+    appendResults,
     addFilter,
     addRefinement,
+    suggestedRefinements,
+    setSuggestedRefinements,
+    bestSpecs,
+    setBestSpecs,
     setLocation,
     reset
   } = useAppStore();
 
   const [showComparison, setShowComparison] = useState(false);
   const [refineText, setRefineText] = useState('');
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   useEffect(() => {
     if ('geolocation' in navigator) {
@@ -57,6 +63,8 @@ export default function Home() {
       setStep('prompt');
     } else if (response.type === 'results') {
       setResults(response.results);
+      if (response.suggested_refinements) setSuggestedRefinements(response.suggested_refinements);
+      if (response.best_specs) setBestSpecs(response.best_specs);
       setStep('results');
     }
   };
@@ -83,6 +91,8 @@ export default function Home() {
       setStep('prompt');
     } else if (response.type === 'results') {
       setResults(response.results);
+      if (response.suggested_refinements) setSuggestedRefinements(response.suggested_refinements);
+      if (response.best_specs) setBestSpecs(response.best_specs);
       setStep('results');
     }
   };
@@ -109,7 +119,28 @@ export default function Home() {
       setStep('prompt');
     } else if (response.type === 'results') {
       setResults(response.results);
+      if (response.suggested_refinements) setSuggestedRefinements(response.suggested_refinements);
+      if (response.best_specs) setBestSpecs(response.best_specs);
       setStep('results');
+    }
+  };
+
+  const handleLoadMore = async () => {
+    if (isLoadingMore) return;
+    setIsLoadingMore(true);
+    const existingIds = results.map(r => r.id);
+    const response = await processQuery(query, filters, location, refinements, existingIds);
+    setIsLoadingMore(false);
+    
+    if (response.type === 'error') {
+      alert(response.message);
+      return;
+    }
+    
+    if (response.type === 'results') {
+      appendResults(response.results);
+      if (response.suggested_refinements) setSuggestedRefinements(response.suggested_refinements);
+      if (response.best_specs) setBestSpecs({ ...bestSpecs, ...response.best_specs });
     }
   };
 
@@ -204,24 +235,51 @@ export default function Home() {
                     ))
                   )}
 
-                  <motion.form 
-                    initial={{ opacity: 0 }} 
-                    animate={{ opacity: 1 }} 
-                    transition={{ delay: 0.5 }}
-                    onSubmit={handleRefine}
-                    className="mt-8 w-full max-w-2xl mx-auto flex items-center bg-card border border-border rounded-xl shadow-sm focus-within:shadow-md focus-within:border-muted p-2"
-                  >
-                    <input
-                      type="text"
-                      value={refineText}
-                      onChange={(e) => setRefineText(e.target.value)}
-                      placeholder="Not quite right? Narrow down your needs..."
-                      className="flex-1 bg-transparent border-none outline-none px-4 py-2 text-foreground placeholder:text-muted-foreground"
-                    />
-                    <button type="submit" className="px-4 py-2 bg-hover hover:bg-border rounded-lg text-sm font-medium transition-colors">
-                      Refine
+                  <div className="flex justify-center mt-6 mb-2">
+                    <button 
+                      onClick={handleLoadMore}
+                      disabled={isLoadingMore}
+                      className="px-6 py-2 border border-border text-foreground font-medium rounded-xl hover:bg-hover transition-colors disabled:opacity-50"
+                    >
+                      {isLoadingMore ? 'Loading...' : 'Load More Options'}
                     </button>
-                  </motion.form>
+                  </div>
+
+                  <div className="mt-8 w-full max-w-2xl mx-auto flex flex-col gap-3">
+                    {suggestedRefinements && suggestedRefinements.length > 0 && (
+                      <div className="flex flex-wrap gap-2 justify-center">
+                        {suggestedRefinements.map(sug => (
+                          <button 
+                            key={sug}
+                            onClick={() => {
+                              setRefineText(sug);
+                            }}
+                            className="px-3 py-1.5 rounded-full text-xs font-medium bg-hover text-muted-foreground hover:text-foreground hover:bg-accent/10 border border-border transition-colors"
+                          >
+                            {sug}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <motion.form 
+                      initial={{ opacity: 0 }} 
+                      animate={{ opacity: 1 }} 
+                      transition={{ delay: 0.5 }}
+                      onSubmit={handleRefine}
+                      className="w-full flex items-center bg-card border border-border rounded-xl shadow-sm focus-within:shadow-md focus-within:border-muted p-2"
+                    >
+                      <input
+                        type="text"
+                        value={refineText}
+                        onChange={(e) => setRefineText(e.target.value)}
+                        placeholder="Not quite right? Narrow down your needs..."
+                        className="flex-1 bg-transparent border-none outline-none px-4 py-2 text-foreground placeholder:text-muted-foreground"
+                      />
+                      <button type="submit" className="px-4 py-2 bg-hover hover:bg-border rounded-lg text-sm font-medium transition-colors">
+                        Refine
+                      </button>
+                    </motion.form>
+                  </div>
                 </motion.div>
               )}
             </AnimatePresence>

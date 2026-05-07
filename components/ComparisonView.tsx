@@ -1,9 +1,12 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Recommendation } from '../store/useAppStore';
+import { ExternalLink } from 'lucide-react';
+import { Recommendation, useAppStore } from '../store/useAppStore';
 
 export default function ComparisonView({ items }: { items: Recommendation[] }) {
+  const bestSpecs = useAppStore(state => state.bestSpecs);
+
   if (!items || items.length === 0) return null;
 
   // Extract all unique spec keys
@@ -62,32 +65,48 @@ export default function ComparisonView({ items }: { items: Recommendation[] }) {
             </tr>
 
             {/* Dynamic Specs Rows */}
-            {specKeys.map(key => {
+            {specKeys.map((key, index) => {
               // Check if values differ across recommendations
               const values = items.map(item => item.specs?.[key]?.toLowerCase().trim() || 'n/a');
               const isDifferent = new Set(values).size > 1;
 
+              // Colors for best specs to cycle through for visual distinction
+              const bgColors = [
+                'bg-blue-500/10 text-blue-700 dark:text-blue-400', 
+                'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400', 
+                'bg-purple-500/10 text-purple-700 dark:text-purple-400', 
+                'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+              ];
+              const bestColorClass = bgColors[index % bgColors.length];
+
               return (
-                <tr key={key} className={isDifferent ? "bg-accent/5 transition-colors" : ""}>
+                <tr key={key} className="transition-colors">
                   <td className="p-6 border-b border-r border-border font-medium text-muted-foreground bg-hover/30 capitalize">
                     {key}
                   </td>
                   {items.map(item => {
                     const value = item.specs?.[key] || '-';
+                    const isBest = bestSpecs?.[key] === item.id;
+                    
                     return (
                       <td 
                         key={item.id} 
                         className={`p-6 border-b border-r last:border-r-0 border-border text-sm ${
-                          isDifferent ? 'text-foreground font-medium' : 'text-muted-foreground'
+                          isBest ? bestColorClass + ' font-bold' : (isDifferent ? 'text-foreground font-medium' : 'text-muted-foreground')
                         }`}
                       >
-                        {isDifferent ? (
+                        {isBest ? (
                           <div className="flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-accent shrink-0" />
+                            <span className="w-2 h-2 rounded-full bg-current shrink-0" />
                             {value}
                           </div>
                         ) : (
-                          value
+                          isDifferent ? (
+                            <div className="flex items-center gap-2">
+                              <span className="w-1.5 h-1.5 rounded-full bg-accent/30 shrink-0" />
+                              {value}
+                            </div>
+                          ) : value
                         )}
                       </td>
                     );
@@ -108,9 +127,11 @@ export default function ComparisonView({ items }: { items: Recommendation[] }) {
                       href={item.link} 
                       target="_blank" 
                       rel="noopener noreferrer"
-                      className="block text-center w-full px-4 py-3 bg-foreground text-background font-medium rounded-lg hover:opacity-90 transition-opacity"
+                      className="flex justify-center w-full px-4 py-3 bg-hover hover:bg-border text-foreground rounded-lg transition-colors"
+                      title="View Details"
                     >
-                      View Details
+                      <span className="sr-only">View Details</span>
+                      <ExternalLink className="w-5 h-5" />
                     </a>
                   ) : (
                     <span className="text-muted-foreground text-sm block text-center">No link available</span>
