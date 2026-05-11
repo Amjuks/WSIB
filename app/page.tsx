@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAppStore } from '../store/useAppStore';
 import { processQuery } from '../lib/api';
@@ -9,6 +9,8 @@ import PromptCard from '../components/PromptCard';
 import RecommendationCard from '../components/RecommendationCard';
 import Loader from '../components/Loader';
 import ComparisonView from '../components/ComparisonView';
+import ContextBar from '../components/ContextBar';
+import { AlertCircle } from 'lucide-react';
 
 export default function Home() {
   const { 
@@ -18,6 +20,8 @@ export default function Home() {
     results, 
     filters,
     location,
+    currency,
+    timeframe,
     refinements,
     setStep, 
     setPrompt, 
@@ -29,70 +33,94 @@ export default function Home() {
     setSuggestedRefinements,
     bestSpecs,
     setBestSpecs,
-    setLocation,
+    history,
+    setHistory,
     reset
   } = useAppStore();
 
-  const [showComparison, setShowComparison] = useState(false);
+  const [showComparison, setShowComparison] = useState(true);
   const [refineText, setRefineText] = useState('');
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    if ('geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => setLocation({ lat: position.coords.latitude, lng: position.coords.longitude }),
-        (err) => console.log('Location access denied or error:', err)
-      );
-    }
-  }, [setLocation]);
+  const handleError = (msg: string) => {
+    setErrorMsg(msg);
+    setStep('input');
+  };
 
   const handleSearch = async (searchQuery: string) => {
+    setErrorMsg(null);
     setStep('loading');
-    setShowComparison(false);
     
-    const response = await processQuery(searchQuery, filters, location, refinements);
+    const response = await processQuery(searchQuery, filters, location, currency, timeframe, refinements, [], history);
     
     if (response.type === 'error') {
-      alert(response.message);
-      setStep('input');
+      handleError(response.message);
       return;
     }
     
     if (response.type === 'prompt') {
-      setPrompt({ question: response.question, options: response.options });
+      setPrompt({ question: response.question, options: response.options, filterKey: response.filterKey });
+      if (response.history) setHistory(response.history);
       setStep('prompt');
     } else if (response.type === 'results') {
       setResults(response.results);
       if (response.suggested_refinements) setSuggestedRefinements(response.suggested_refinements);
       if (response.best_specs) setBestSpecs(response.best_specs);
+      if (response.history) setHistory(response.history);
       setStep('results');
     }
   };
 
   const handlePromptSelect = async (option: string) => {
-    // Determine filter key based on context
-    const filterKey = prompt?.question.includes('use') ? 'use_case' 
-      : prompt?.question.includes('matters') ? 'priority'
-      : 'service';
+    if (!prompt) return;
+    setErrorMsg(null);
+    const filterKey = prompt.filterKey;
       
     addFilter(filterKey, option);
     
     setStep('loading');
-    const response = await processQuery(query, { ...filters, [filterKey]: option }, location, refinements);
+    const response = await processQuery(query, { ...filters, [filterKey]: option }, location, currency, timeframe, refinements, [], history);
     
     if (response.type === 'error') {
-      alert(response.message);
-      setStep('input');
+      handleError(response.message);
       return;
     }
     
     if (response.type === 'prompt') {
-      setPrompt({ question: response.question, options: response.options });
+      setPrompt({ question: response.question, options: response.options, filterKey: response.filterKey });
+      if (response.history) setHistory(response.history);
       setStep('prompt');
     } else if (response.type === 'results') {
       setResults(response.results);
       if (response.suggested_refinements) setSuggestedRefinements(response.suggested_refinements);
       if (response.best_specs) setBestSpecs(response.best_specs);
+      if (response.history) setHistory(response.history);
+      setStep('results');
+    }
+  };
+
+  const executeRefine = async (newRefinement: string) => {
+    setErrorMsg(null);
+    addRefinement(newRefinement);
+    setStep('loading');
+    
+    const response = await processQuery(query, filters, location, currency, timeframe, [...refinements, newRefinement], [], history);
+    
+    if (response.type === 'error') {
+      handleError(response.message);
+      return;
+    }
+    
+    if (response.type === 'prompt') {
+      setPrompt({ question: response.question, options: response.options, filterKey: response.filterKey });
+      if (response.history) setHistory(response.history);
+      setStep('prompt');
+    } else if (response.type === 'results') {
+      setResults(response.results);
+      if (response.suggested_refinements) setSuggestedRefinements(response.suggested_refinements);
+      if (response.best_specs) setBestSpecs(response.best_specs);
+      if (response.history) setHistory(response.history);
       setStep('results');
     }
   };
@@ -100,40 +128,25 @@ export default function Home() {
   const handleRefine = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!refineText.trim()) return;
-    
-    addRefinement(refineText);
+    const currentRefineText = refineText;
     setRefineText('');
-    setStep('loading');
-    setShowComparison(false);
-    
-    const response = await processQuery(query, filters, location, [...refinements, refineText]);
-    
-    if (response.type === 'error') {
-      alert(response.message);
-      setStep('input');
-      return;
-    }
-    
-    if (response.type === 'prompt') {
-      setPrompt({ question: response.question, options: response.options });
-      setStep('prompt');
-    } else if (response.type === 'results') {
-      setResults(response.results);
-      if (response.suggested_refinements) setSuggestedRefinements(response.suggested_refinements);
-      if (response.best_specs) setBestSpecs(response.best_specs);
-      setStep('results');
-    }
+    await executeRefine(currentRefineText);
+  };
+
+  const handleDirectRefine = async (sug: string) => {
+    await executeRefine(sug);
   };
 
   const handleLoadMore = async () => {
     if (isLoadingMore) return;
+    setErrorMsg(null);
     setIsLoadingMore(true);
     const existingIds = results.map(r => r.id);
-    const response = await processQuery(query, filters, location, refinements, existingIds);
+    const response = await processQuery(query, filters, location, currency, timeframe, refinements, existingIds, history);
     setIsLoadingMore(false);
     
     if (response.type === 'error') {
-      alert(response.message);
+      handleError(response.message);
       return;
     }
     
@@ -141,6 +154,7 @@ export default function Home() {
       appendResults(response.results);
       if (response.suggested_refinements) setSuggestedRefinements(response.suggested_refinements);
       if (response.best_specs) setBestSpecs({ ...bestSpecs, ...response.best_specs });
+      if (response.history) setHistory(response.history);
     }
   };
 
@@ -154,7 +168,10 @@ export default function Home() {
         {/* Header */}
         <div className="w-full flex justify-between items-center mb-8">
           <button 
-            onClick={reset}
+            onClick={() => {
+              setErrorMsg(null);
+              reset();
+            }}
             className="text-xl font-bold tracking-tight text-foreground hover:opacity-80 transition-opacity"
           >
             Universal.
@@ -174,7 +191,23 @@ export default function Home() {
             transition={{ duration: 0.4, ease: 'easeInOut' }}
             className="w-full flex-shrink-0"
           >
+            {step === 'input' && <ContextBar />}
+
             <InputBox onSubmit={handleSearch} />
+            
+            <AnimatePresence>
+              {errorMsg && (
+                <motion.div
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="mt-4 p-4 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl flex items-center gap-3 text-sm"
+                >
+                  <AlertCircle className="w-5 h-5 shrink-0" />
+                  <p>{errorMsg}</p>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </motion.div>
 
           <div className="w-full">
@@ -251,9 +284,7 @@ export default function Home() {
                         {suggestedRefinements.map(sug => (
                           <button 
                             key={sug}
-                            onClick={() => {
-                              setRefineText(sug);
-                            }}
+                            onClick={() => handleDirectRefine(sug)}
                             className="px-3 py-1.5 rounded-full text-xs font-medium bg-hover text-muted-foreground hover:text-foreground hover:bg-accent/10 border border-border transition-colors"
                           >
                             {sug}

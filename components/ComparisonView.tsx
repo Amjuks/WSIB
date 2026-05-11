@@ -33,6 +33,16 @@ export default function ComparisonView({ items }: { items: Recommendation[] }) {
               </th>
               {items.map(item => (
                 <th key={item.id} className="p-6 border-b border-r last:border-r-0 border-border min-w-[280px] align-top bg-card">
+                  {item.image && (
+                    <div className="w-full h-40 mb-4 rounded-xl overflow-hidden border border-border">
+                      <img 
+                        src={item.image} 
+                        alt={item.title} 
+                        className="w-full h-full object-cover"
+                        onError={(e) => { e.currentTarget.style.display = 'none' }}
+                      />
+                    </div>
+                  )}
                    {item.tag && (
                     <span className="block text-xs font-medium px-2 py-1 rounded-md bg-hover text-foreground w-fit mb-3">
                       {item.tag}
@@ -67,7 +77,10 @@ export default function ComparisonView({ items }: { items: Recommendation[] }) {
             {/* Dynamic Specs Rows */}
             {specKeys.map((key, index) => {
               // Check if values differ across recommendations
-              const values = items.map(item => item.specs?.[key]?.toLowerCase().trim() || 'n/a');
+              const values = items.map(item => {
+                const val = item.specs?.[key];
+                return val !== undefined && val !== null ? String(val).toLowerCase().trim() : 'n/a';
+              });
               const isDifferent = new Set(values).size > 1;
 
               // Colors for best specs to cycle through for visual distinction

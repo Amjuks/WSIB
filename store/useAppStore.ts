@@ -14,28 +14,39 @@ export interface Recommendation {
   link?: string;
 }
 
+export interface ChatMessage {
+  role: 'user' | 'model';
+  parts: { text: string }[];
+}
+
 interface AppState {
   query: string;
   category: string | null;
   filters: Record<string, string>;
   refinements: string[];
-  location: { lat: number; lng: number } | null;
+  location: string | null;
+  currency: string;
+  timeframe: string;
   step: Step;
   results: Recommendation[];
-  prompt: { question: string; options: string[] } | null;
+  prompt: { question: string; options: string[]; filterKey: string } | null;
   suggestedRefinements: string[];
   bestSpecs: Record<string, string>;
+  history: ChatMessage[];
   setQuery: (query: string) => void;
   setCategory: (category: string) => void;
   setStep: (step: Step) => void;
   setResults: (results: Recommendation[]) => void;
   appendResults: (results: Recommendation[]) => void;
-  setPrompt: (prompt: { question: string; options: string[] } | null) => void;
+  setPrompt: (prompt: { question: string; options: string[]; filterKey: string } | null) => void;
   setSuggestedRefinements: (refinements: string[]) => void;
   setBestSpecs: (bestSpecs: Record<string, string>) => void;
   addFilter: (key: string, value: string) => void;
   addRefinement: (refinement: string) => void;
-  setLocation: (location: { lat: number; lng: number } | null) => void;
+  setLocation: (location: string | null) => void;
+  setCurrency: (currency: string) => void;
+  setTimeframe: (timeframe: string) => void;
+  setHistory: (history: ChatMessage[]) => void;
   reset: () => void;
 }
 
@@ -45,11 +56,14 @@ export const useAppStore = create<AppState>((set) => ({
   filters: {},
   refinements: [],
   location: null,
+  currency: 'USD',
+  timeframe: 'Anytime',
   step: 'input',
   results: [],
   prompt: null,
   suggestedRefinements: [],
   bestSpecs: {},
+  history: [],
   setQuery: (query) => set({ query }),
   setCategory: (category) => set({ category }),
   setStep: (step) => set({ step }),
@@ -63,6 +77,9 @@ export const useAppStore = create<AppState>((set) => ({
   addRefinement: (refinement) =>
     set((state) => ({ refinements: [...state.refinements, refinement] })),
   setLocation: (location) => set({ location }),
+  setCurrency: (currency) => set({ currency }),
+  setTimeframe: (timeframe) => set({ timeframe }),
+  setHistory: (history) => set({ history }),
   reset: () =>
     set({
       query: '',
@@ -70,9 +87,14 @@ export const useAppStore = create<AppState>((set) => ({
       filters: {},
       refinements: [],
       step: 'input',
+      location: null,
+      currency: 'USD',
+      timeframe: 'Anytime',
       results: [],
       prompt: null,
       suggestedRefinements: [],
       bestSpecs: {},
+      history: [],
     }),
 }));
+

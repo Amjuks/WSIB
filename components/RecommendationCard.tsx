@@ -63,6 +63,16 @@ export default function RecommendationCard({ item, index }: RecommendationCardPr
       onClick={() => setExpanded(!expanded)}
     >
       <div className="p-6 flex flex-col md:flex-row gap-6">
+        {item.image && (
+          <div className="shrink-0 w-full md:w-48 h-48 rounded-xl overflow-hidden border border-border">
+            <img 
+              src={item.image} 
+              alt={item.title} 
+              className="w-full h-full object-cover"
+              onError={(e) => { e.currentTarget.style.display = 'none' }}
+            />
+          </div>
+        )}
         <div className="flex-1 flex flex-col gap-2">
           {item.tag && (
             <span className="text-xs font-medium px-2 py-1 rounded-md bg-hover text-foreground w-fit mb-1">

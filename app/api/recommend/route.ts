@@ -1,34 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleGenerativeAI, FunctionDeclaration, SchemaType } from '@google/generative-ai';
-import { searchWeb } from '../../../lib/tools/searchWeb';
-import { searchPlaces } from '../../../lib/tools/searchPlaces';
+import { GoogleGenerativeAI } from '@google/generative-ai';
 
 const apiKey = process.env.GEMINI_API_KEY;
 const genAI = new GoogleGenerativeAI(apiKey || '');
-
-const searchWebDeclaration: FunctionDeclaration = {
-  name: 'searchWeb',
-  description: 'Search the web for products, real-time prices, reviews, and links. Use this for online shopping, general products, or online services.',
-  parameters: {
-    type: SchemaType.OBJECT,
-    properties: {
-      query: { type: SchemaType.STRING, description: 'The exact search query to send to the search engine.' },
-    },
-    required: ['query'],
-  },
-};
-
-const searchPlacesDeclaration: FunctionDeclaration = {
-  name: 'searchPlaces',
-  description: 'Search for local businesses, physical places, or in-person services. Returns exact distances, ratings, and maps URLs if location is known.',
-  parameters: {
-    type: SchemaType.OBJECT,
-    properties: {
-      query: { type: SchemaType.STRING, description: 'The search query (e.g. "Barber", "Italian restaurant").' },
-    },
-    required: ['query'],
-  },
-};
 
 export async function POST(req: NextRequest) {
   try {
@@ -40,26 +14,24 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { query, filters, location, refinements, existingIds } = body;
+    const { query, filters, location, currency, timeframe, refinements, existingIds, history } = body;
 
     if (!query) {
       return NextResponse.json({ error: 'Query is required.' }, { status: 400 });
     }
 
-    const model = genAI.getGenerativeModel({ 
-      model: 'gemini-2.5-flash',
-      tools: [{ functionDeclarations: [searchWebDeclaration, searchPlacesDeclaration] }],
-    });
-
     const systemInstruction = `
       You are an agentic recommendation engine. You must provide PERFECT, real-world results.
-      Always use the provided tools (searchWeb or searchPlaces) to fetch actual data (current prices, actual distances, real reviews, correct currency) BEFORE making a final recommendation.
+      Always use Google Search to fetch actual data (current prices, actual distances, real reviews, correct currency) BEFORE making a final recommendation.
       
-      User Location: ${location ? JSON.stringify(location) : 'Unknown'}
-      If the user is looking for a physical place/service, use 'searchPlaces'. If 'searchPlaces' returns a distance, highlight it.
-      If the user is looking for a product, use 'searchWeb' to find current prices and links.
+      User Location: ${location || 'Unknown'}
+      Preferred Currency: ${currency || 'USD'}
+      Preferred Timeframe: ${timeframe || 'Anytime'}
       
-      IMPORTANT: If the user requests "more" options, DO NOT recommend items that are already in the 'Existing IDs' list below.
+      If the user is looking for a physical place/service, find distances if possible.
+      If the user is looking for a product, find current prices and links.
+      
+      IMPORTANT: If the user requests "more" options, DO NOT recommend items that are already in the 'Existing IDs' list.
 
       Return your FINAL output as strictly valid JSON (NO markdown wrappers, NO \`\`\`json).
       Format:
@@ -73,7 +45,8 @@ export async function POST(req: NextRequest) {
             "price": "Exact scraped price in appropriate local currency (or 'Contact for price')",
             "tag": "🏆 Best Overall", // Pick one: 🏆 Best Overall, 💰 Best Value, ⚡ Top Performance, 📍 Closest, ⭐ Highest Rated, or null
             "details": "A 1-2 sentence explanation including exact distance or real review scores if applicable.",
-            "link": "https://...", // The real URL from the tool. For places, use maps_url.
+            "link": "https://...", // The real URL
+            "image": "https://...", // A direct URL to an image of the product/place if possible
             "specs": {
               "Spec 1": "Value",
               "Spec 2": "Value"
@@ -84,64 +57,70 @@ export async function POST(req: NextRequest) {
         "best_specs": {
           "Spec 1": "unique-id-of-winner",
           "Spec 2": "unique-id-of-winner"
-        } // Logically determine which 'id' wins each specification category (e.g. lowest price, highest RAM, closest distance) so the UI can highlight it.
+        } // Logically determine which 'id' wins each specification category so the UI can highlight it.
       }
       
-      If you need more info from the user before using tools, you may ask up to 3 clarifying questions. Output:
+      Number of clarifying questions answered so far: ${Object.keys(filters || {}).length}.
+      
+      You MUST ask AT LEAST 3 clarifying questions (ONE AT A TIME) to understand the user's needs better before returning results.
+      If the "Number of clarifying questions answered so far" is less than 3, you are FORBIDDEN from returning results. You MUST output a "prompt".
+      
+      When asking a question, output exactly this JSON format:
       {
         "type": "prompt",
-        "question": "A clarifying question",
-        "options": ["Option 1", "Option 2", "Option 3"]
+        "question": "A clarifying question based on what we know so far",
+        "options": ["Option 1", "Option 2", "Option 3", "Option 4"],
+        "filterKey": "a_short_snake_case_key_for_this_question"
       }
-
-      Current Query: "${query}"
-      Current Filters: ${JSON.stringify(filters || {})}
-      User's Refinements: ${JSON.stringify(refinements || [])}
-      Existing IDs to explicitly EXCLUDE from recommendations: ${JSON.stringify(existingIds || [])}
     `;
 
-    const chat = model.startChat({
-      history: [{ role: 'user', parts: [{ text: systemInstruction }] }]
+    const model = genAI.getGenerativeModel({ 
+      model: 'gemini-2.5-flash',
+      tools: [{ googleSearch: {} }],
+      systemInstruction: { parts: [{ text: systemInstruction }], role: 'system' }
     });
 
-    let result = await chat.sendMessage([{ text: "Execute the user's query." }]);
-    let call = result.response.functionCalls();
+    const chat = model.startChat({
+      history: history || []
+    });
 
-    let maxLoops = 5;
-    while (call && call.length > 0 && maxLoops > 0) {
-      maxLoops--;
-      const functionCall = call[0];
-      let apiResponse;
-      
+    const userMessage = `Current Query: "${query}"\nCurrent Filters: ${JSON.stringify(filters || {})}\nUser's Refinements: ${JSON.stringify(refinements || [])}\nExisting IDs to explicitly EXCLUDE from recommendations: ${JSON.stringify(existingIds || [])}`;
+
+    let result;
+    let retries = 3;
+    let delay = 1000;
+    while (retries > 0) {
       try {
-        if (functionCall.name === 'searchWeb') {
-          const argQuery = (functionCall.args as any).query;
-          apiResponse = await searchWeb(argQuery);
-        } else if (functionCall.name === 'searchPlaces') {
-          const argQuery = (functionCall.args as any).query;
-          apiResponse = await searchPlaces(argQuery, location?.lat, location?.lng);
-        } else {
-          apiResponse = { error: 'Unknown function' };
-        }
+        result = await chat.sendMessage([{ text: userMessage }]);
+        break;
       } catch (e: any) {
-        apiResponse = { error: e.message };
-      }
-
-      result = await chat.sendMessage([{
-        functionResponse: {
-          name: functionCall.name,
-          response: apiResponse as any
+        if ((e.status === 503 || e.message?.includes('503')) && retries > 1) {
+          retries--;
+          await new Promise(res => setTimeout(res, delay));
+          delay *= 2;
+        } else {
+          throw e;
         }
-      }]);
-      call = result.response.functionCalls();
+      }
     }
 
+    if (!result) {
+      throw new Error("Failed to get a result after retries.");
+    }
+
+    const updatedHistory = await chat.getHistory();
+
     let responseText = result.response.text();
-    // Clean up potential markdown formatting if the model still includes it
-    responseText = responseText.replace(/^\`\`\`json/i, '').replace(/\`\`\`$/i, '').trim();
+    // Extract JSON from potential markdown or conversational wrappers
+    const firstBrace = responseText.indexOf('{');
+    const lastBrace = responseText.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace !== -1) {
+      responseText = responseText.substring(firstBrace, lastBrace + 1);
+    }
 
     try {
       const data = JSON.parse(responseText);
+      data.history = updatedHistory;
       return NextResponse.json(data);
     } catch (parseError) {
       console.error('Failed to parse JSON:', responseText);
@@ -149,8 +128,17 @@ export async function POST(req: NextRequest) {
     }
   } catch (error: any) {
     console.error('API Route Error:', error);
+    
+    // Provide a friendly message for remaining 503 errors
+    if (error.status === 503 || error.message?.includes('503')) {
+      return NextResponse.json(
+        { error: 'The AI service is currently experiencing high demand. Please try again in a few moments.' },
+        { status: 503 }
+      );
+    }
+
     return NextResponse.json(
-      { error: 'Failed to process the query.', details: error.message },
+      { error: 'Failed to process the query. Please try again.' },
       { status: 500 }
     );
   }

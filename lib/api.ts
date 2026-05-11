@@ -3,12 +3,15 @@ import { Recommendation } from '../store/useAppStore';
 export const processQuery = async (
   query: string,
   filters: Record<string, string>,
-  location: { lat: number; lng: number } | null,
+  location: string | null,
+  currency: string,
+  timeframe: string,
   refinements: string[],
-  existingIds: string[] = []
+  existingIds: string[] = [],
+  history: any[] = []
 ): Promise<
-  | { type: 'prompt'; question: string; options: string[] }
-  | { type: 'results'; results: Recommendation[]; suggested_refinements?: string[]; best_specs?: Record<string, string> }
+  | { type: 'prompt'; question: string; options: string[], filterKey: string, history?: any[] }
+  | { type: 'results'; results: Recommendation[]; suggested_refinements?: string[]; best_specs?: Record<string, string>, history?: any[] }
   | { type: 'error'; message: string }
 > => {
   try {
@@ -17,7 +20,7 @@ export const processQuery = async (
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ query, filters, location, refinements, existingIds }),
+      body: JSON.stringify({ query, filters, location, currency, timeframe, refinements, existingIds, history }),
     });
 
     const data = await response.json();
